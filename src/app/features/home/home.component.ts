@@ -222,6 +222,14 @@ export class HomeComponent {
       icon: '📀',
       color: '#dc2626',
       gradient: 'linear-gradient(135deg, #dc2626, #f87171)'
+    },
+    {
+      route: '/visits',
+      title: 'Visits',
+      subtitle: "Who's stayed, and who's coming next",
+      icon: '🧳',
+      color: '#0d9488',
+      gradient: 'linear-gradient(135deg, #0d9488, #2dd4bf)'
     }
   ];
 }

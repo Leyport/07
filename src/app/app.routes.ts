@@ -33,6 +33,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/dvds/dvds.component').then(m => m.DvdsComponent)
   },
   {
+    path: 'visits',
+    loadComponent: () => import('./features/visits/visits.component').then(m => m.VisitsComponent)
+  },
+  {
     path: 'admin',
     loadComponent: () => import('./features/admin/admin.component').then(m => m.AdminComponent)
   },

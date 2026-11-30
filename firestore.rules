@@ -75,6 +75,12 @@ service cloud.firestore {
       allow write: if isApproved();
     }
 
+    // Visits are the one exception to "browsing is open to everyone": the dates show
+    // when the house is empty, so only approved family members can see or record them.
+    match /visits/{id} {
+      allow read, write: if isApproved();
+    }
+
     // Everything else is denied by default.
   }
 }
