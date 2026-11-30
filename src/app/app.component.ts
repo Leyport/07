@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from './core/services/auth.service';
 import { buildInfo } from './build-info';
@@ -29,11 +29,15 @@ import { buildInfo } from './build-info';
         <div class="auth-area">
           @if (!auth.loading()) {
             @if (auth.user(); as user) {
-              <div class="user-info">
-                @if (user.photoURL) {
-                  <img class="user-avatar" [src]="user.photoURL" [alt]="user.displayName || ''" referrerpolicy="no-referrer">
+              <div class="user-info" [title]="user.email || ''">
+                @if (user.photoURL && !avatarFailed()) {
+                  <img class="user-avatar" [src]="user.photoURL" [alt]="displayName()"
+                       referrerpolicy="no-referrer" (error)="avatarFailed.set(true)">
+                } @else {
+                  <span class="user-avatar user-initials" aria-hidden="true">{{ initials() }}</span>
                 }
-                <span class="user-name">{{ user.displayName }}</span>
+                <span class="user-name">{{ displayName() }}</span>
+                <span class="user-name-short">{{ firstName() }}</span>
                 <button class="btn-signout" (click)="auth.signOut()">Sign out</button>
               </div>
             } @else {
@@ -78,6 +82,8 @@ import { buildInfo } from './build-info';
       top: 0;
       z-index: 100;
       backdrop-filter: blur(12px);
+      flex-wrap: wrap;
+      gap: 0.75rem;
     }
 
     .brand {
@@ -184,7 +190,19 @@ import { buildInfo } from './build-info';
       object-fit: cover;
     }
 
-    .user-name {
+    .user-initials {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-subtle);
+      color: var(--accent);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .user-name-short { display: none; }
+
+    .user-name, .user-name-short {
       font-size: 0.875rem;
       font-weight: 500;
       color: var(--text-primary);
@@ -213,6 +231,7 @@ import { buildInfo } from './build-info';
       .app-nav a { padding: 0.4rem 0.6rem; font-size: 0.8rem; }
       .app-main { padding: 1rem; }
       .user-name { display: none; }
+      .user-name-short { display: inline; }
     }
   `]
 })
@@ -220,4 +239,23 @@ export class AppComponent {
   auth = inject(AuthService);
   version = buildInfo.version;
   commitHash = buildInfo.commitHash;
+
+  /** Set when the Google profile photo fails to load, so we fall back to initials. */
+  avatarFailed = signal(false);
+
+  displayName = computed(() => {
+    const u = this.auth.user();
+    return u?.displayName || u?.email?.split('@')[0] || '';
+  });
+
+  firstName = computed(() => this.displayName().split(' ')[0]);
+
+  initials = computed(() =>
+    this.displayName().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?'
+  );
+
+  constructor() {
+    // A different account may have a working photo even if the last one didn't.
+    effect(() => { this.auth.user(); this.avatarFailed.set(false); });
+  }
 }
