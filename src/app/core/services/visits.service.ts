@@ -33,6 +33,7 @@ export class VisitsService {
             people,
             location: data['location'] === 'schengen' ? 'schengen' : 'house',
             notes: data['notes'] ?? '',
+            legs: Array.isArray(data['legs']) ? data['legs'] : [],
             createdAt: data['createdAt']?.toDate?.() ?? undefined,
           } as Visit;
         }));

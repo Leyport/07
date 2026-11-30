@@ -3,7 +3,8 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/services/auth.service';
 import { VisitsService } from '../../core/services/visits.service';
-import { Visit, VisitLocation, joinPeople } from '../../core/models/visit.model';
+import { TRAVEL_MODES, TravelLeg, TravelMode, Visit, VisitLocation, joinPeople } from '../../core/models/visit.model';
+import { TripLegsEditorComponent } from './trip-legs-editor.component';
 import {
   MAX_DAYS, WINDOW_DAYS, PersonAllowance, allowanceFor, dayNum, daysByPerson, firstOverLimit, fromDayNum
 } from '../../core/schengen-allowance';
@@ -199,6 +200,12 @@ function daysBetween(from: string, to: string): number {
                   [value]="notes()" (input)="notes.set($any($event.target).value)"></textarea>
               </div>
 
+              <div class="form-group travel-group">
+                <label>Travel <span class="label-hint">(optional — add each leg, and times once booked)</span></label>
+                <app-trip-legs-editor [(legs)]="legs" [arrival]="arrival()" [departure]="departure()"
+                  [toHouse]="location() === 'house'" />
+              </div>
+
               @if (overlaps().length > 0) {
                 <p class="warn-text">
                   ⚠️ Overlaps with
@@ -284,6 +291,39 @@ function daysBetween(from: string, to: string): number {
               @if (v.notes) {
                 <p class="visit-notes">{{ v.notes }}</p>
               }
+              @if (v.legs.length > 0) {
+                <div class="itinerary">
+                  @for (dir of legDirections; track dir.direction) {
+                    @if (legsIn(v, dir.direction).length > 0) {
+                      <div class="itinerary-dir">{{ dir.label }}</div>
+                      <ol class="itinerary-legs">
+                        @for (leg of legsIn(v, dir.direction); track leg.id) {
+                          <li class="itinerary-leg" [class.unbooked]="!leg.booked">
+                            <span class="leg-icon" [title]="modeLabel(leg.mode)">{{ modeIcon(leg.mode) }}</span>
+                            <div class="leg-main">
+                              <div class="leg-route">
+                                {{ leg.from || '?' }} → {{ leg.to || '?' }}
+                                @if (leg.by) { <span class="leg-by">· {{ leg.mode === 'lift' ? 'lift from ' + leg.by : leg.by }}</span> }
+                              </div>
+                              <div class="leg-when">
+                                @if (leg.date) { {{ formatLegDate(leg.date) }} }
+                                @if (leg.departTime || leg.arriveTime) {
+                                  · {{ leg.departTime || '?' }}{{ leg.arriveTime ? '–' + leg.arriveTime : '' }}
+                                }
+                                @if (leg.reference) { · <span class="leg-ref">{{ leg.reference }}</span> }
+                                @if (leg.notes) { · {{ leg.notes }} }
+                              </div>
+                            </div>
+                            <span class="leg-status" [class.done]="leg.booked">
+                              {{ leg.booked ? (leg.mode === 'lift' ? 'Arranged' : 'Booked') : 'To book' }}
+                            </span>
+                          </li>
+                        }
+                      </ol>
+                    }
+                  }
+                </div>
+              }
               @if (v.addedBy) {
                 <p class="visit-meta">Added by {{ v.addedBy }}</p>
               }
@@ -297,7 +337,7 @@ function daysBetween(from: string, to: string): number {
       }
     </div>
   `,
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, TripLegsEditorComponent],
   styles: [`
     .visits-page { max-width: 900px; margin: 0 auto; }
 
@@ -467,6 +507,30 @@ function daysBetween(from: string, to: string): number {
     .over-text { background: color-mix(in srgb, #ef4444 12%, transparent); }
     .visit-place { font-weight: 400; color: var(--text-secondary); }
 
+    .travel-group { border-top: 1px solid var(--border); margin-top: 1.25rem; padding-top: 1rem; }
+
+    .itinerary { margin-top: 0.6rem; }
+    .itinerary-dir {
+      font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--text-muted); margin: 0.5rem 0 0.25rem;
+    }
+    .itinerary-legs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+    .itinerary-leg {
+      display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.4rem 0.6rem;
+      border-radius: 8px; background: var(--bg); font-size: 0.85rem;
+    }
+    .leg-icon { font-size: 1rem; line-height: 1.3; }
+    .leg-main { flex: 1; min-width: 0; }
+    .leg-route { color: var(--text-primary); font-weight: 500; }
+    .leg-by { color: var(--text-secondary); font-weight: 400; }
+    .leg-when { color: var(--text-muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .leg-ref { font-family: 'Courier New', monospace; color: var(--text-secondary); }
+    .leg-status {
+      flex-shrink: 0; font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px;
+      color: #b45309; background: color-mix(in srgb, #f59e0b 15%, transparent);
+    }
+    .leg-status.done { color: #0d9488; background: color-mix(in srgb, #0d9488 12%, transparent); }
+
     .visit-list { display: flex; flex-direction: column; gap: 0.75rem; }
     .visit-card {
       display: flex; gap: 1.25rem; align-items: flex-start;
@@ -514,12 +578,17 @@ export class VisitsComponent {
   personDraft = signal('');
   location = signal<VisitLocation>('house');
   place = signal('');
+  legs = signal<TravelLeg[]>([]);
   arrival = signal('');
   departure = signal('');
   notes = signal('');
   saving = signal(false);
   formError = signal('');
 
+  readonly legDirections = [
+    { direction: 'out' as const, label: 'Getting there' },
+    { direction: 'back' as const, label: 'Getting home' },
+  ];
   readonly MAX_DAYS = MAX_DAYS;
   readonly WINDOW_DAYS = WINDOW_DAYS;
   readonly thisYear = new Date().getFullYear();
@@ -646,6 +715,7 @@ export class VisitsComponent {
     this.personDraft.set('');
     this.location.set(v.location);
     this.place.set(v.place ?? '');
+    this.legs.set(v.legs.map(l => ({ ...l })));
     this.arrival.set(v.arrival);
     this.departure.set(v.departure);
     this.notes.set(v.notes ?? '');
@@ -671,6 +741,9 @@ export class VisitsComponent {
       who: joinPeople(this.people()),
       location: this.location(),
       place: this.location() === 'schengen' ? this.place().trim() : '',
+      legs: this.legs().map(l => ({
+        ...l, from: l.from.trim(), to: l.to.trim(), by: l.by.trim(), reference: l.reference.trim(), notes: l.notes.trim(),
+      })),
       arrival: this.arrival(),
       departure: this.departure(),
       notes: this.notes().trim(),
@@ -743,6 +816,23 @@ export class VisitsComponent {
     document.getElementById('visit-person')?.focus();
   }
 
+  legsIn(v: Visit, direction: 'out' | 'back'): TravelLeg[] {
+    return v.legs.filter(l => l.direction === direction);
+  }
+
+  modeIcon(mode: TravelMode): string {
+    return TRAVEL_MODES.find(m => m.mode === mode)?.icon ?? '🧭';
+  }
+
+  modeLabel(mode: TravelMode): string {
+    return TRAVEL_MODES.find(m => m.mode === mode)?.label ?? '';
+  }
+
+  formatLegDate(s: string): string {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+
   /** Days counted toward 90/180: arrival and departure days both count. */
   schengenDays(arrival: string, departure: string): number {
     return daysBetween(arrival, departure) + 1;
@@ -772,6 +862,7 @@ export class VisitsComponent {
     this.personDraft.set('');
     this.location.set('house');
     this.place.set('');
+    this.legs.set([]);
     this.arrival.set('');
     this.departure.set('');
     this.notes.set('');
