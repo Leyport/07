@@ -4,7 +4,7 @@ import {
   getFirestore, collection, addDoc, deleteDoc, doc, query, orderBy, onSnapshot, updateDoc, Firestore
 } from 'firebase/firestore';
 import { Observable } from 'rxjs';
-import { Visit, VisitInput } from '../models/visit.model';
+import { Visit, VisitInput, joinPeople, splitWho } from '../models/visit.model';
 import { environment } from '../../../environments/environment';
 
 @Injectable({ providedIn: 'root' })
@@ -20,11 +20,22 @@ export class VisitsService {
     return new Observable(observer => {
       const q = query(collection(this.db, 'visits'), orderBy('arrival', 'desc'));
       const unsubscribe = onSnapshot(q, snapshot => {
-        observer.next(snapshot.docs.map(d => ({
-          id: d.id,
-          ...d.data(),
-          createdAt: d.data()['createdAt']?.toDate?.() ?? undefined,
-        })) as Visit[]);
+        observer.next(snapshot.docs.map(d => {
+          const data = d.data();
+          const who = String(data['who'] ?? '');
+          const people: string[] = Array.isArray(data['people']) && data['people'].length
+            ? data['people']
+            : splitWho(who);
+          return {
+            id: d.id,
+            ...data,
+            who: who || joinPeople(people),
+            people,
+            location: data['location'] === 'schengen' ? 'schengen' : 'house',
+            notes: data['notes'] ?? '',
+            createdAt: data['createdAt']?.toDate?.() ?? undefined,
+          } as Visit;
+        }));
       }, err => observer.error(err));
       return () => unsubscribe();
     });
